@@ -219,3 +219,219 @@ kbd {
   50% { opacity: 0.35; transform: scale(0.8); }
 }
 
+/* Alert Strip */
+.alert-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 11px 15px;
+  border-radius: 12px;
+  font-size: 0.85rem;
+  border: 1px solid var(--border);
+  background: var(--surface-elevated);
+}
+
+.alert-strip code {
+  font-family: var(--font-mono);
+  background: rgba(255, 255, 255, 0.08);
+  padding: 1px 6px;
+  border-radius: 4px;
+}
+
+.alert-info {
+  border-color: rgba(34, 211, 238, 0.35);
+  background: rgba(6, 182, 212, 0.1);
+  color: #cffafe;
+}
+
+.alert-warn {
+  border-color: rgba(251, 191, 36, 0.4);
+  background: rgba(245, 158, 11, 0.12);
+  color: #fde68a;
+}
+
+.alert-error {
+  border-color: rgba(248, 113, 113, 0.45);
+  background: rgba(239, 68, 68, 0.12);
+  color: #fecaca;
+}
+
+.alert-close {
+  background: none;
+  border: none;
+  color: inherit;
+  font-size: 1.2rem;
+  cursor: pointer;
+  line-height: 1;
+}
+
+/* Setup Dock */
+.setup-dock {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+  padding: 14px 18px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+}
+
+.dock-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.dock-hint {
+  margin: 0;
+  font-size: 0.82rem;
+  color: var(--text-muted);
+}
+
+/* Buttons */
+.btn {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  border-radius: 10px;
+  border: 1px solid transparent;
+  padding: 9px 15px;
+  font-size: 0.85rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: transform 120ms ease, border-color 140ms ease, background-color 140ms ease, box-shadow 140ms ease;
+}
+
+.btn:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
+.btn:disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
+}
+
+.step-num {
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  padding: 2px 6px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.btn-ghost {
+  background: var(--surface-elevated);
+  border-color: var(--border-strong);
+  color: var(--text);
+}
+.btn-ghost:hover:not(:disabled) {
+  border-color: rgba(148, 163, 184, 0.48);
+  background: #1c252e;
+}
+
+.btn-launch {
+  background: linear-gradient(135deg, var(--u1), #059669);
+  color: #031d14;
+  box-shadow: 0 4px 16px rgba(16, 185, 129, 0.25);
+}
+.btn-launch .step-num {
+  background: rgba(3, 29, 20, 0.2);
+}
+.btn-launch:hover:not(:disabled) {
+  background: linear-gradient(135deg, var(--u1-bright), var(--u1));
+}
+
+.btn-stop {
+  background: rgba(239, 68, 68, 0.14);
+  border-color: rgba(248, 113, 113, 0.45);
+  color: var(--danger-bright);
+}
+.btn-stop:hover:not(:disabled) {
+  background: rgba(239, 68, 68, 0.22);
+}
+
+.btn-rec {
+  background: linear-gradient(135deg, var(--rec), #e11d48);
+  color: #fff;
+  box-shadow: 0 4px 16px var(--rec-glow);
+}
+.btn-rec:hover:not(:disabled) {
+  background: linear-gradient(135deg, var(--rec-bright), var(--rec));
+}
+
+.rec-circle {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: #fff;
+}
+
+.btn-text-danger {
+  background: transparent;
+  border-color: transparent;
+  color: var(--text-muted);
+  margin-left: auto;
+}
+.btn-text-danger:hover:not(:disabled) {
+  color: var(--danger-bright);
+  background: rgba(239, 68, 68, 0.1);
+}
+
+/* Auto-record toggle */
+.auto-rec-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--surface-inset);
+  font-size: 0.8rem;
+  color: var(--text-muted);
+  cursor: pointer;
+  user-select: none;
+}
+
+.auto-rec-toggle input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.toggle-track {
+  width: 30px;
+  height: 17px;
+  border-radius: 999px;
+  background: var(--surface-elevated);
+  border: 1px solid var(--border-strong);
+  position: relative;
+  transition: background-color 150ms ease, border-color 150ms ease;
+}
+
+.toggle-track::after {
+  content: '';
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  background: var(--text-muted);
+  transition: transform 150ms ease, background-color 150ms ease;
+}
+
+.auto-rec-toggle input:checked + .toggle-track {
+  background: rgba(244, 63, 94, 0.28);
+  border-color: var(--rec-bright);
+}
+
+.auto-rec-toggle input:checked + .toggle-track::after {
+  transform: translateX(13px);
+  background: var(--rec-bright);
+}
+
