@@ -319,6 +319,19 @@ function ClipPlayer({ clip, index, onDelete, onRename }) {
         <div
           className="scrub-bar"
           onClick={handleSeek}
+          onKeyDown={(e) => {
+            const audio = audioRef.current;
+            if (!audio || !durationSec) return;
+            if (e.key === 'ArrowRight') {
+              e.preventDefault();
+              audio.currentTime = Math.min(durationSec, audio.currentTime + 5);
+              setCurrentSec(audio.currentTime);
+            } else if (e.key === 'ArrowLeft') {
+              e.preventDefault();
+              audio.currentTime = Math.max(0, audio.currentTime - 5);
+              setCurrentSec(audio.currentTime);
+            }
+          }}
           role="slider"
           aria-label="Playback progress"
           aria-valuemin={0}
