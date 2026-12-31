@@ -671,7 +671,10 @@ export default function App() {
   const formatLane = (info) => {
     if (!info) return 'Not started';
     const rate = (info.sampleRate / 1000).toFixed(1).replace(/\.0$/, '');
-    return `${info.state} · ${rate} kHz`;
+    const parts = [];
+    if (info.baseLatencyMs != null) parts.push(`${info.baseLatencyMs}ms base`);
+    if (info.outputLatencyMs != null) parts.push(`${info.outputLatencyMs}ms out`);
+    return `${info.state} · ${rate} kHz${parts.length ? ` · ${parts.join(' / ')}` : ''}`;
   };
 
   const ready = inputs.length > 0 && outputs.length > 0;
