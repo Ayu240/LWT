@@ -996,6 +996,36 @@ kbd {
   font-weight: 600;
 }
 
+.clip-title-btn {
+  appearance: none;
+  background: none;
+  border: none;
+  padding: 0;
+  color: var(--text);
+  font-size: 0.9rem;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+
+.clip-title-btn:hover {
+  color: var(--u1-bright);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.clip-title-input {
+  width: min(320px, 100%);
+  padding: 3px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--u1-bright);
+  background: var(--surface-elevated);
+  color: var(--text);
+  font-size: 0.88rem;
+  font-weight: 600;
+  outline: none;
+}
+
 .clip-meta {
   display: flex;
   align-items: center;
