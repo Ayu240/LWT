@@ -158,6 +158,152 @@ function UserPanel({
   );
 }
 
+function ClipPlayer({ clip, index, onDelete }) {
+  const audioRef = useRef(null);
+  const [playing, setPlaying] = useState(false);
+  const [currentSec, setCurrentSec] = useState(0);
+  const [durationSec, setDurationSec] = useState(Math.max(0.1, clip.durationMs / 1000));
+
+  useEffect(() => {
+    const audio = audioRef.current;
+    if (!audio) return undefined;
+
+    const onTimeUpdate = () => setCurrentSec(audio.currentTime || 0);
+    const onLoadedMeta = () => {
+      if (Number.isFinite(audio.duration) && audio.duration > 0) {
+        setDurationSec(audio.duration);
+      }
+    };
+    const onEnded = () => {
+      setPlaying(false);
+      setCurrentSec(0);
+    };
+
+    audio.addEventListener('timeupdate', onTimeUpdate);
+    audio.addEventListener('loadedmetadata', onLoadedMeta);
+    audio.addEventListener('ended', onEnded);
+
+    return () => {
+      audio.removeEventListener('timeupdate', onTimeUpdate);
+      audio.removeEventListener('loadedmetadata', onLoadedMeta);
+      audio.removeEventListener('ended', onEnded);
+      audio.pause();
+    };
+  }, []);
+
+  const togglePlay = async () => {
+    const audio = audioRef.current;
+    if (!audio) return;
+    if (playing) {
+      audio.pause();
+      setPlaying(false);
+    } else {
+      try {
+        await audio.play();
+        setPlaying(true);
+      } catch {
+        setPlaying(false);
+      }
+    }
+  };
+
+  const handleSeek = (event) => {
+    const audio = audioRef.current;
+    if (!audio || !durationSec) return;
+    const rect = event.currentTarget.getBoundingClientRect();
+    const ratio = Math.min(1, Math.max(0, (event.clientX - rect.left) / rect.width));
+    audio.currentTime = ratio * durationSec;
+    setCurrentSec(audio.currentTime);
+  };
+
+  const progressPct = durationSec > 0 ? Math.min(100, (currentSec / durationSec) * 100) : 0;
+  const u1Count = clip.segments.filter((s) => s.user === 1).length;
+  const u2Count = clip.segments.filter((s) => s.user === 2).length;
+
+  return (
+    <article className="clip-card">
+      <audio ref={audioRef} src={clip.url} preload="metadata" />
+
+      <div className="clip-top">
+        <div className="clip-title-group">
+          <span className="clip-index">#{String(index).padStart(2, '0')}</span>
+          <div>
+            <h4 className="clip-title">Comms Session · {formatTimeOfDay(clip.createdAt)}</h4>
+            <div className="clip-meta">
+              <span>{formatDuration(clip.durationMs)}</span>
+              <span>·</span>
+              <span>{formatBytes(clip.sizeBytes)}</span>
+              <span>·</span>
+              <span className="clip-ext">{clip.extension.toUpperCase()}</span>
+              {u1Count > 0 && <span className="seg-pill seg-u1">U1 ×{u1Count}</span>}
+              {u2Count > 0 && <span className="seg-pill seg-u2">U2 ×{u2Count}</span>}
+            </div>
+          </div>
+        </div>
+
+        <div className="clip-actions">
+          <a
+            href={clip.url}
+            download={`walkie-talkie-${clip.createdAt.toISOString().replace(/[:.]/g, '-')}.${clip.extension}`}
+            className="icon-btn"
+            title="Download recording"
+          >
+            Download
+          </a>
+          <button
+            type="button"
+            className="icon-btn icon-btn-danger"
+            onClick={() => onDelete(clip.id)}
+            title="Delete recording"
+          >
+            Delete
+          </button>
+        </div>
+      </div>
+
+      <div className="clip-player-row">
+        <button
+          type="button"
+          className="play-btn"
+          onClick={togglePlay}
+          aria-label={playing ? 'Pause recording' : 'Play recording'}
+        >
+          {playing ? '❚❚' : '▶'}
+        </button>
+
+        <div
+          className="scrub-bar"
+          onClick={handleSeek}
+          role="slider"
+          aria-label="Playback progress"
+          aria-valuemin={0}
+          aria-valuemax={Math.round(durationSec)}
+          aria-valuenow={Math.round(currentSec)}
+          tabIndex={0}
+        >
+          <div className="scrub-fill" style={{ width: `${progressPct}%` }} />
+          {clip.segments.map((seg, idx) => {
+            const totalMs = Math.max(clip.durationMs, 1);
+            const left = Math.min(100, (seg.startMs / totalMs) * 100);
+            const width = Math.max(1.5, ((seg.endMs - seg.startMs) / totalMs) * 100);
+            return (
+              <span
+                key={`${seg.user}-${idx}`}
+                className={`scrub-seg scrub-seg-u${seg.user}`}
+                style={{ left: `${left}%`, width: `${Math.min(100 - left, width)}%` }}
+              />
+            );
+          })}
+        </div>
+
+        <span className="clip-clock">
+          {formatDuration(currentSec * 1000)} / {formatDuration(durationSec * 1000)}
+        </span>
+      </div>
+    </article>
+  );
+}
+
 export default function App() {
   const engineRef = useRef(null);
   const pttRef = useRef(null);
