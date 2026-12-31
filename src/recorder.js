@@ -76,6 +76,9 @@ export class ConversationRecorder {
   }
 
   async start({ stream1to2, stream2to1 }) {
+    if (this.state !== 'idle') {
+      throw new Error('A recording session is already active.');
+    }
     if (!isRecordingSupported()) {
       throw new Error('MediaRecorder is not supported in this browser.');
     }
