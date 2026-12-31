@@ -732,6 +732,32 @@ export default function App() {
     return undefined;
   }, []);
 
+  useEffect(() => {
+    const onKeyDown = (event) => {
+      if (event.repeat || event.ctrlKey || event.altKey || event.metaKey) return;
+      if (event.code !== 'KeyR') return;
+      const target = event.target;
+      if (
+        target instanceof Element &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.hasAttribute('contenteditable'))
+      ) {
+        return;
+      }
+      if (!connected) return;
+      event.preventDefault();
+      if (recState === 'idle') {
+        startRecording();
+      } else {
+        stopRecording();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [connected, recState]);
+
   const formatLane = (info) => {
     if (!info) return 'Not started';
     const rate = (info.sampleRate / 1000).toFixed(1).replace(/\.0$/, '');
@@ -911,6 +937,7 @@ export default function App() {
             >
               <span className="rec-circle" aria-hidden="true" />
               <span>Start Recording</span>
+              <kbd>R</kbd>
             </button>
           ) : (
             <>
