@@ -268,6 +268,17 @@ export class AudioEngine {
     return Math.min(1, rms * 3.5);
   }
 
+  getRecordingStreams() {
+    if (!this._running) return null;
+    const lane1 = this.lanes.get("1to2");
+    const lane2 = this.lanes.get("2to1");
+    if (!lane1?.recDest?.stream || !lane2?.recDest?.stream) return null;
+    return {
+      stream1to2: lane1.recDest.stream,
+      stream2to1: lane2.recDest.stream,
+    };
+  }
+
   getDiagnostics() {
     const readLane = (direction) => {
       const lane = this.lanes.get(direction);
@@ -321,6 +332,7 @@ export class AudioEngine {
           lane.source.disconnect();
           lane.analyser.disconnect();
           lane.gainNode.disconnect();
+          lane.recDest?.disconnect();
         } catch {}
 
         lane.context.onstatechange = null;
