@@ -307,17 +307,21 @@ function ClipPlayer({ clip, index, onDelete }) {
 export default function App() {
   const engineRef = useRef(null);
   const pttRef = useRef(null);
+  const recorderRef = useRef(null);
   const ptt1Ref = useRef(null);
   const ptt2Ref = useRef(null);
   const meterFrameRef = useRef(null);
   const diagTimerRef = useRef(null);
+  const recTimerRef = useRef(null);
+  const hasScannedRef = useRef(false);
+
   const [inputs, setInputs] = useState([]);
   const [outputs, setOutputs] = useState([]);
   const [selection, setSelection] = useState(emptySelection);
   const [connected, setConnected] = useState(false);
   const [connecting, setConnecting] = useState(false);
   const [scanning, setScanning] = useState(false);
-  const [globalStatus, setGlobalStatus] = useState({ state: 'idle', text: 'Peer-to-peer · low latency' });
+  const [globalStatus, setGlobalStatus] = useState({ state: 'idle', text: 'Standby' });
   const [status1, setStatus1] = useState({ state: 'idle', text: 'Idle' });
   const [status2, setStatus2] = useState({ state: 'idle', text: 'Idle' });
   const [talking1, setTalking1] = useState(false);
@@ -326,57 +330,89 @@ export default function App() {
   const [meter2, setMeter2] = useState(0);
   const [banner, setBanner] = useState(null);
   const [compatVisible, setCompatVisible] = useState(false);
-  const [toolbarHint, setToolbarHint] = useState('Pair both Bluetooth earbuds in your OS settings first, then click Enable Mic & Scan Devices.');
+  const [toolbarHint, setToolbarHint] = useState(
+    'Pair both Bluetooth earbuds in OS settings, then scan devices to begin.'
+  );
   const [diag, setDiag] = useState({ lane1to2: null, lane2to1: null });
-  const hasScannedRef = useRef(false);
 
-  const showMessage = (text, tone = 'info', kind = '') =>
-    setBanner({ text, tone, kind });
+  // Recording system state
+  const [recState, setRecState] = useState('idle'); // 'idle' | 'recording' | 'paused'
+  const [recElapsedMs, setRecElapsedMs] = useState(0);
+  const [autoRecord, setAutoRecord] = useState(false);
+  const [recordings, setRecordings] = useState([]);
+  const recordingsRef = useRef([]);
+
+  useEffect(() => {
+    recordingsRef.current = recordings;
+  }, [recordings]);
+
+  const showMessage = (text, tone = 'info', kind = '') => setBanner({ text, tone, kind });
 
   const hideMessage = (kind) => {
-    setBanner((old) => kind && old?.kind !== kind ? old : null);
+    setBanner((old) => (kind && old?.kind !== kind ? old : null));
   };
 
   const validateDuplicates = (value = selection) => {
     if (engineRef.current?.isRunning()) return;
     const warnings = [];
-    if (value.mic1Id && value.mic2Id && value.mic1Id === value.mic2Id) warnings.push('both users are assigned the same microphone');
-    if (value.out1Id && value.out2Id && value.out1Id === value.out2Id) warnings.push('both users are assigned the same output earbuds');
+    if (value.mic1Id && value.mic2Id && value.mic1Id === value.mic2Id) {
+      warnings.push('both users share the same microphone');
+    }
+    if (value.out1Id && value.out2Id && value.out1Id === value.out2Id) {
+      warnings.push('both users share the same output earbuds');
+    }
     if (warnings.length) {
-      showMessage(`Heads up: ${warnings.join(' and ')}. For two-person talkback, pick separate earbuds for User 1 and User 2.`, 'warn', 'duplicate');
+      showMessage(
+        `Heads up: ${warnings.join(' and ')}. Pick separate earbuds for User 1 and User 2.`,
+        'warn',
+        'duplicate'
+      );
     } else {
       hideMessage('duplicate');
     }
   };
 
   useEffect(() => {
+    const recorder = new ConversationRecorder();
+    recorderRef.current = recorder;
+
     const engine = new AudioEngine({
       onTrackEnded: (direction, label) => {
         pttRef.current?.releaseAll();
         if (direction === '1to2') setStatus1({ state: 'error', text: 'Disconnected' });
         else setStatus2({ state: 'error', text: 'Disconnected' });
-        setGlobalStatus({ state: 'warn', text: 'Device disconnected' });
-        showMessage(`User ${direction === '1to2' ? 1 : 2}'s microphone (${label}) disconnected. Reconnect your earbuds, re-scan devices, and start routing again.`, 'warn', 'disconnect');
+        setGlobalStatus({ state: 'warn', text: 'Device lost' });
+        showMessage(
+          `User ${direction === '1to2' ? 1 : 2}'s microphone (${label}) disconnected. Reconnect earbuds and re-scan.`,
+          'warn',
+          'disconnect'
+        );
       },
       onContextStateChange: () => refreshDiagnostics(),
     });
     engineRef.current = engine;
+
     pttRef.current = createPushToTalkController({
       audioEngine: engine,
       onStateChange: (direction, isTalking) => {
+        const userNum = direction === '1to2' ? 1 : 2;
         if (direction === '1to2') setTalking1(isTalking);
         else setTalking2(isTalking);
+        recorderRef.current?.markSpeaker(userNum, isTalking);
       },
     });
 
     const sinkSupported = isSinkIdSupported();
     const audioSupported = isWebAudioSupported();
     setCompatVisible(!audioSupported || !sinkSupported);
-    if (!audioSupported) setGlobalStatus({ state: 'error', text: 'Browser unsupported' });
+    if (!audioSupported) setGlobalStatus({ state: 'error', text: 'Unsupported' });
 
     return () => {
+      recorder.dispose();
       engine.stop();
       stopLoops();
+      stopRecTimer();
+      recordingsRef.current.forEach((clip) => URL.revokeObjectURL(clip.url));
     };
   }, []);
 
@@ -386,7 +422,9 @@ export default function App() {
     const clean2 = pttRef.current.bindButton(ptt2Ref.current, '2to1');
     const cleanKeyboard = pttRef.current.bindKeyboard({ '1to2': 'KeyA', '2to1': 'KeyL' });
     const onBlur = () => pttRef.current.releaseAll();
-    const onVisibility = () => { if (document.hidden) pttRef.current.releaseAll(); };
+    const onVisibility = () => {
+      if (document.hidden) pttRef.current.releaseAll();
+    };
     window.addEventListener('blur', onBlur);
     document.addEventListener('visibilitychange', onVisibility);
     return () => {
@@ -424,11 +462,83 @@ export default function App() {
     diagTimerRef.current = window.setInterval(refreshDiagnostics, 1000);
   }
 
+  function startRecTimer() {
+    stopRecTimer();
+    recTimerRef.current = window.setInterval(() => {
+      if (recorderRef.current) {
+        setRecElapsedMs(recorderRef.current.getElapsedMs());
+      }
+    }, 200);
+  }
+
+  function stopRecTimer() {
+    if (recTimerRef.current !== null) {
+      clearInterval(recTimerRef.current);
+      recTimerRef.current = null;
+    }
+  }
+
+  async function startRecording() {
+    if (!isRecordingSupported()) {
+      showMessage('Recording is not supported in this browser (MediaRecorder unavailable).', 'error');
+      return;
+    }
+    const streams = engineRef.current?.getRecordingStreams();
+    if (!streams) {
+      showMessage('Start Audio Routing before starting a recording.', 'warn');
+      return;
+    }
+    try {
+      await recorderRef.current.start(streams);
+      setRecState('recording');
+      setRecElapsedMs(0);
+      startRecTimer();
+    } catch (err) {
+      showMessage(`Could not start recording: ${err?.message || err}`, 'error');
+    }
+  }
+
+  function togglePauseRecording() {
+    if (!recorderRef.current) return;
+    if (recState === 'recording') {
+      recorderRef.current.pause();
+      setRecState('paused');
+      setRecElapsedMs(recorderRef.current.getElapsedMs());
+    } else if (recState === 'paused') {
+      recorderRef.current.resume();
+      setRecState('recording');
+    }
+  }
+
+  async function stopRecording() {
+    if (!recorderRef.current || recState === 'idle') return;
+    stopRecTimer();
+    const clip = await recorderRef.current.stop();
+    setRecState('idle');
+    setRecElapsedMs(0);
+    if (clip) {
+      setRecordings((prev) => [clip, ...prev]);
+    }
+  }
+
+  function deleteRecording(id) {
+    setRecordings((prev) => {
+      const target = prev.find((item) => item.id === id);
+      if (target) URL.revokeObjectURL(target.url);
+      return prev.filter((item) => item.id !== id);
+    });
+  }
+
+  function clearAllRecordings() {
+    recordings.forEach((item) => URL.revokeObjectURL(item.url));
+    setRecordings([]);
+  }
+
   async function enumerateDevices({ silent = false } = {}) {
     const devices = await navigator.mediaDevices.enumerateDevices();
     const inputDevices = devices.filter((device) => device.kind === 'audioinput');
     const outputDevices = devices.filter((device) => device.kind === 'audiooutput');
-    const hasLabels = inputDevices.some((device) => device.label) || outputDevices.some((device) => device.label);
+    const hasLabels = inputDevices.some((d) => d.label) || outputDevices.some((d) => d.label);
     if (!hasLabels && silent) return;
 
     hasScannedRef.current = hasLabels;
@@ -436,13 +546,12 @@ export default function App() {
     setOutputs(outputDevices);
     setSelection((old) => {
       const next = { ...old };
-      const realInputs = inputDevices.filter((device) => device.deviceId !== 'default' && device.deviceId !== 'communications');
-      const realOutputs = outputDevices.filter((device) => device.deviceId !== 'default' && device.deviceId !== 'communications');
+      const realInputs = inputDevices.filter((d) => d.deviceId !== 'default' && d.deviceId !== 'communications');
+      const realOutputs = outputDevices.filter((d) => d.deviceId !== 'default' && d.deviceId !== 'communications');
       const inputPool = realInputs.length >= 2 ? realInputs : inputDevices;
       const outputPool = realOutputs.length >= 2 ? realOutputs : outputDevices;
       const choose = (oldId, pool, index) =>
-        inputDevices.some((device) => device.deviceId === oldId) ||
-        outputDevices.some((device) => device.deviceId === oldId)
+        inputDevices.some((d) => d.deviceId === oldId) || outputDevices.some((d) => d.deviceId === oldId)
           ? oldId
           : pool[index]?.deviceId || pool[0]?.deviceId || '';
       next.mic1Id = choose(old.mic1Id, inputPool, 0);
@@ -454,11 +563,14 @@ export default function App() {
 
     if (!silent) {
       if (inputDevices.length === 0 || outputDevices.length === 0) {
-        showMessage('No microphones or audio outputs were found. Pair your Bluetooth earbuds in OS settings and scan again.', 'warn');
+        showMessage('No microphones or outputs found. Pair Bluetooth earbuds in OS settings and scan again.', 'warn');
       } else {
-        setToolbarHint('Pick Mic 1 / Output 1 and Mic 2 / Output 2, then click Start Audio Routing.');
+        setToolbarHint('Assign Mic & Output for both users, then click Start Routing.');
         if (inputDevices.length < 2 || outputDevices.length < 2) {
-          showMessage(`Detected ${inputDevices.length} mic(s) and ${outputDevices.length} output(s). Pair a second pair of Bluetooth earbuds for dual-user mode.`, 'info');
+          showMessage(
+            `Detected ${inputDevices.length} mic(s) and ${outputDevices.length} output(s). Pair a second headset for dual-user mode.`,
+            'info'
+          );
         } else {
           hideMessage();
         }
@@ -468,7 +580,7 @@ export default function App() {
 
   async function handleScan() {
     if (!isWebAudioSupported()) {
-      showMessage('Your browser does not support Web Audio / MediaDevices. Open this page in Chrome or Edge.', 'error');
+      showMessage('Your browser does not support Web Audio / MediaDevices. Use Chrome or Edge.', 'error');
       return;
     }
     setScanning(true);
@@ -477,9 +589,13 @@ export default function App() {
       dummyStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
     } catch (err) {
       const name = err?.name || '';
-      if (name === 'NotAllowedError' || name === 'PermissionDeniedError') showMessage('Microphone permission denied. Allow microphone access in your browser settings and try again.', 'error');
-      else if (name === 'NotFoundError') showMessage('No microphone found. Pair your Bluetooth earbuds or plug in a mic, then try again.', 'error');
-      else showMessage(`Could not access microphone: ${err?.message || name}`, 'error');
+      if (name === 'NotAllowedError' || name === 'PermissionDeniedError') {
+        showMessage('Microphone permission denied. Allow mic access in browser settings and retry.', 'error');
+      } else if (name === 'NotFoundError') {
+        showMessage('No microphone found. Pair your earbuds or plug in a mic, then try again.', 'error');
+      } else {
+        showMessage(`Could not access microphone: ${err?.message || name}`, 'error');
+      }
       setScanning(false);
       return;
     } finally {
@@ -497,6 +613,9 @@ export default function App() {
 
   async function handleToggle() {
     if (connected) {
+      if (recState !== 'idle') {
+        await stopRecording();
+      }
       pttRef.current?.releaseAll();
       stopLoops();
       await engineRef.current.stop();
@@ -507,8 +626,8 @@ export default function App() {
       setMeter2(0);
       setStatus1({ state: 'idle', text: 'Idle' });
       setStatus2({ state: 'idle', text: 'Idle' });
-      setGlobalStatus({ state: 'idle', text: 'Peer-to-peer · low latency' });
-      setToolbarHint('Audio routing stopped. Pick devices or click Start Audio Routing to reconnect.');
+      setGlobalStatus({ state: 'idle', text: 'Standby' });
+      setToolbarHint('Routing stopped. Adjust devices or click Start Routing to reconnect.');
       setDiag({ lane1to2: null, lane2to1: null });
       return;
     }
@@ -518,16 +637,19 @@ export default function App() {
     try {
       await engineRef.current.start(selection);
       setConnected(true);
-      setStatus1({ state: 'ready', text: 'Muted · Ready' });
-      setStatus2({ state: 'ready', text: 'Muted · Ready' });
-      setGlobalStatus({ state: 'live', text: 'Peer-to-peer · low latency' });
-      setToolbarHint('Hold A (User 1) or L (User 2), or hold the Talk buttons. Both mics start muted.');
+      setStatus1({ state: 'ready', text: 'Muted' });
+      setStatus2({ state: 'ready', text: 'Muted' });
+      setGlobalStatus({ state: 'live', text: 'Link Active' });
+      setToolbarHint('Hold A (User 1) or L (User 2) to transmit. Both mics start muted.');
       startLoops();
+      if (autoRecord) {
+        await startRecording();
+      }
     } catch (err) {
       setConnected(false);
       setStatus1({ state: 'error', text: 'Error' });
       setStatus2({ state: 'error', text: 'Error' });
-      setGlobalStatus({ state: 'error', text: 'Routing error' });
+      setGlobalStatus({ state: 'error', text: 'Link Error' });
       showMessage(err?.message || 'Failed to start audio routing.', 'error');
     } finally {
       setConnecting(false);
@@ -543,100 +665,272 @@ export default function App() {
       enumerateDevices({ silent: true }).catch(() => {});
       return () => navigator.mediaDevices.removeEventListener('devicechange', handler);
     }
+    return undefined;
   }, []);
 
   const formatLane = (info) => {
     if (!info) return 'Not started';
     const rate = (info.sampleRate / 1000).toFixed(1).replace(/\.0$/, '');
-    const parts = [];
-    if (info.baseLatencyMs !== null) parts.push(`${info.baseLatencyMs} ms base`);
-    if (info.outputLatencyMs !== null) parts.push(`${info.outputLatencyMs} ms out`);
-    return `${info.state} · ${rate} kHz${parts.length ? ` · ${parts.join(' / ')}` : ''}`;
+    return `${info.state} · ${rate} kHz`;
   };
 
   const ready = inputs.length > 0 && outputs.length > 0;
   const sinkSupported = isSinkIdSupported();
+  const recSupported = isRecordingSupported();
 
   return (
-    <div className="app-shell">
-      <header className="topbar">
-        <div className="brand">
-          <div className="brand-mark" aria-hidden="true"><span /><span /><span /></div>
+    <div className="console-shell">
+      <header className="command-bar">
+        <div className="brand-lockup">
+          <div className="brand-emblem" aria-hidden="true">
+            <span />
+            <span />
+            <span />
+            <span />
+          </div>
           <div>
-            <h1>Dual-Earbuds Walkie-Talkie</h1>
-            <p className="subtitle">Single laptop · two Bluetooth earbuds · browser-based</p>
+            <h1>DUAL-LINK COMMS</h1>
+            <p className="brand-sub">Two-Way Bluetooth Walkie-Talkie &amp; Session Recorder</p>
           </div>
         </div>
-        <div className="status-pill" data-state={globalStatus.state}>
-          <span className="status-dot" aria-hidden="true" />
-          <span>{globalStatus.text}</span>
+
+        <div className="command-badges">
+          {recState !== 'idle' && (
+            <div className="rec-pill" data-state={recState}>
+              <span className="rec-dot" aria-hidden="true" />
+              <span>{recState === 'paused' ? 'PAUSED' : 'REC'}</span>
+              <span className="rec-time">{formatDuration(recElapsedMs)}</span>
+            </div>
+          )}
+          <div className="link-pill" data-state={globalStatus.state}>
+            <span className="pulse-dot" aria-hidden="true" />
+            <span>{globalStatus.text}</span>
+          </div>
         </div>
       </header>
 
       {compatVisible && (
-        <div className="banner banner-error" role="alert">
+        <div className="alert-strip alert-error" role="alert">
           <strong>Unsupported browser:</strong>
-          <span>This app requires <code>AudioContext.setSinkId()</code>. Please open it in <strong>Google Chrome</strong> or <strong>Microsoft Edge</strong>.</span>
+          <span>
+            Requires <code>AudioContext.setSinkId()</code>. Open in <strong>Google Chrome</strong> or{' '}
+            <strong>Microsoft Edge</strong>.
+          </span>
         </div>
       )}
 
       {banner && (
-        <div className={`banner banner-${banner.tone}`} role="status" aria-live="polite">
+        <div className={`alert-strip alert-${banner.tone}`} role="status" aria-live="polite">
           <span>{banner.text}</span>
-          <button type="button" className="banner-close" aria-label="Dismiss message" onClick={() => setBanner(null)}>×</button>
+          <button type="button" className="alert-close" aria-label="Dismiss message" onClick={() => setBanner(null)}>
+            ×
+          </button>
         </div>
       )}
 
-      <section className="toolbar" aria-label="Audio setup controls">
-        <div className="toolbar-actions">
-          <button type="button" className="btn btn-secondary" disabled={scanning || !isWebAudioSupported()} onClick={handleScan}>
-            {scanning ? 'Scanning…' : '1. Enable Mic & Scan Devices'}
+      <section className="setup-dock" aria-label="Audio setup controls">
+        <div className="dock-left">
+          <button
+            type="button"
+            className="btn btn-ghost"
+            disabled={scanning || !isWebAudioSupported()}
+            onClick={handleScan}
+          >
+            <span className="step-num">01</span>
+            <span>{scanning ? 'Scanning…' : 'Scan Devices'}</span>
           </button>
-          <button type="button" className={`btn ${connected ? 'btn-danger' : 'btn-primary'}`} disabled={connecting || (!connected && !ready)} onClick={handleToggle}>
-            {connecting ? 'Connecting…' : connected ? 'Stop Audio Routing' : '2. Start Audio Routing'}
+
+          <button
+            type="button"
+            className={`btn ${connected ? 'btn-stop' : 'btn-launch'}`}
+            disabled={connecting || (!connected && !ready)}
+            onClick={handleToggle}
+          >
+            <span className="step-num">02</span>
+            <span>{connecting ? 'Connecting…' : connected ? 'Stop Routing' : 'Start Routing'}</span>
           </button>
+
+          <label className="auto-rec-toggle" title="Automatically start recording when audio routing connects">
+            <input
+              type="checkbox"
+              checked={autoRecord}
+              onChange={(e) => setAutoRecord(e.target.checked)}
+              disabled={!recSupported}
+            />
+            <span className="toggle-track" aria-hidden="true" />
+            <span>Auto-record</span>
+          </label>
         </div>
-        <p className="toolbar-hint">{toolbarHint}</p>
+
+        <p className="dock-hint">{toolbarHint}</p>
       </section>
 
-      <section className="route-strip" aria-label="Live cross-routing status">
-        <div className="route-lane" data-active={talking1}>
-          <span>User 1 Mic</span><span className="route-arrow">→</span>
-          <span className="route-gate">{talking1 ? 'LIVE' : 'Muted'}</span><span className="route-arrow">→</span><span>User 2 Earbuds</span>
+      <section className="signal-bridge" aria-label="Live cross-routing status">
+        <div className="bridge-lane bridge-u1" data-active={talking1}>
+          <span className="bridge-node">U1 MIC</span>
+          <span className="bridge-wire" />
+          <span className="bridge-badge">{talking1 ? 'TX LIVE' : 'MUTED'}</span>
+          <span className="bridge-wire" />
+          <span className="bridge-node">U2 BUDS</span>
         </div>
-        <div className="route-lane" data-active={talking2}>
-          <span>User 2 Mic</span><span className="route-arrow">→</span>
-          <span className="route-gate">{talking2 ? 'LIVE' : 'Muted'}</span><span className="route-arrow">→</span><span>User 1 Earbuds</span>
+
+        <div className="bridge-lane bridge-u2" data-active={talking2}>
+          <span className="bridge-node">U2 MIC</span>
+          <span className="bridge-wire" />
+          <span className="bridge-badge">{talking2 ? 'TX LIVE' : 'MUTED'}</span>
+          <span className="bridge-wire" />
+          <span className="bridge-node">U1 BUDS</span>
         </div>
       </section>
 
-      <main className="panels-grid">
-        <UserPanel user={1} selection={selection} setSelection={setSelection} inputs={inputs} outputs={outputs} connected={connected} status={status1} talking={talking1} receiving={talking2} meter={meter1} pttRef={ptt1Ref} />
-        <UserPanel user={2} selection={selection} setSelection={setSelection} inputs={inputs} outputs={outputs} connected={connected} status={status2} talking={talking2} receiving={talking1} meter={meter2} pttRef={ptt2Ref} />
+      <main className="transceiver-grid">
+        <UserPanel
+          user={1}
+          selection={selection}
+          setSelection={setSelection}
+          inputs={inputs}
+          outputs={outputs}
+          connected={connected}
+          status={status1}
+          talking={talking1}
+          receiving={talking2}
+          meter={meter1}
+          pttRef={ptt1Ref}
+        />
+        <UserPanel
+          user={2}
+          selection={selection}
+          setSelection={setSelection}
+          inputs={inputs}
+          outputs={outputs}
+          connected={connected}
+          status={status2}
+          talking={talking2}
+          receiving={talking1}
+          meter={meter2}
+          pttRef={ptt2Ref}
+        />
       </main>
 
-      <details className="diagnostics-card">
-        <summary>
-          <span className="diag-title">Phase 5 · Hardware Test & Bluetooth Stability</span>
-          <span className="diag-badge">Validate before Phase 6</span>
-        </summary>
-        <div className="diagnostics-body">
-          <div className="diag-grid">
-            <div className="diag-item"><span className="diag-key">Lane 1 → 2 (AudioContext)</span><span className="diag-val" data-tone={diag.lane1to2?.state === 'running' ? 'ok' : ''}>{formatLane(diag.lane1to2)}</span></div>
-            <div className="diag-item"><span className="diag-key">Lane 2 → 1 (AudioContext)</span><span className="diag-val" data-tone={diag.lane2to1?.state === 'running' ? 'ok' : ''}>{formatLane(diag.lane2to1)}</span></div>
-            <div className="diag-item"><span className="diag-key">Browser setSinkId support</span><span className="diag-val" data-tone={sinkSupported ? 'ok' : 'error'}>{sinkSupported ? 'Supported (OK)' : 'Unsupported (use Chrome/Edge)'}</span></div>
-            <div className="diag-item"><span className="diag-key">Detected devices</span><span className="diag-val">{inputs.length} mic{inputs.length === 1 ? '' : 's'} · {outputs.length} output{outputs.length === 1 ? '' : 's'}</span></div>
+      <section className="recorder-studio" aria-label="Conversation Recording System">
+        <div className="studio-header">
+          <div className="studio-title-wrap">
+            <div className="studio-icon" data-recording={recState === 'recording'} aria-hidden="true">
+              <span />
+            </div>
+            <div>
+              <h3>Recording Studio</h3>
+              <p className="studio-sub">
+                Captures both User 1 &amp; User 2 PTT transmissions into a single downloadable audio log.
+              </p>
+            </div>
           </div>
-          <ul className="diag-checklist">
-            <li>Verify both earbuds stay connected while both mic meters move in real time (full-duplex HFP mode).</li>
-            <li>Hold <kbd>A</kbd> and <kbd>L</kbd> separately, then briefly together, and listen for dropouts or crackling.</li>
-            <li>If Windows/macOS splits an earbud into <em>Hands-Free</em> and <em>Stereo</em>, pick the <strong>Hands-Free</strong> output if audio drops out during mic capture.</li>
-            <li>If lag spikes or dropouts happen on one built-in radio, add a second Bluetooth USB dongle to split the load.</li>
+
+          <div className="studio-readout">
+            <div className="speaker-monitor" data-speaker={talking1 ? '1' : talking2 ? '2' : 'none'}>
+              {talking1 ? 'Recording User 1' : talking2 ? 'Recording User 2' : recState === 'recording' ? 'Listening (Standby)' : recState === 'paused' ? 'Paused' : 'Ready'}
+            </div>
+            <div className="studio-timer">{formatDuration(recElapsedMs)}</div>
+          </div>
+        </div>
+
+        <div className="studio-controls">
+          {recState === 'idle' ? (
+            <button
+              type="button"
+              className="btn btn-rec"
+              disabled={!connected || !recSupported}
+              onClick={startRecording}
+            >
+              <span className="rec-circle" aria-hidden="true" />
+              <span>Start Recording</span>
+            </button>
+          ) : (
+            <>
+              <button type="button" className="btn btn-ghost" onClick={togglePauseRecording}>
+                {recState === 'paused' ? 'Resume' : 'Pause'}
+              </button>
+              <button type="button" className="btn btn-stop" onClick={stopRecording}>
+                Stop &amp; Save Clip
+              </button>
+            </>
+          )}
+
+          {recordings.length > 0 && (
+            <button type="button" className="btn btn-text-danger" onClick={clearAllRecordings}>
+              Clear Vault ({recordings.length})
+            </button>
+          )}
+        </div>
+
+        <div className="vault-list">
+          {recordings.length === 0 ? (
+            <div className="vault-empty">
+              <span>No recordings yet.</span>
+              <span className="vault-empty-sub">
+                {connected
+                  ? 'Click "Start Recording" above to capture your walkie-talkie conversation.'
+                  : 'Connect your earbuds and click Start Routing to enable recording.'}
+              </span>
+            </div>
+          ) : (
+            recordings.map((clip, idx) => (
+              <ClipPlayer
+                key={clip.id}
+                clip={clip}
+                index={recordings.length - idx}
+                onDelete={deleteRecording}
+              />
+            ))
+          )}
+        </div>
+      </section>
+
+      <details className="diag-drawer">
+        <summary>
+          <span>Hardware &amp; Bluetooth Diagnostics</span>
+          <span className="diag-chip">
+            {inputs.length} mic{inputs.length === 1 ? '' : 's'} · {outputs.length} out{outputs.length === 1 ? '' : 's'}
+          </span>
+        </summary>
+        <div className="diag-content">
+          <div className="diag-grid">
+            <div className="diag-cell">
+              <span className="diag-label">Lane 1 → 2</span>
+              <span className="diag-value" data-ok={diag.lane1to2?.state === 'running'}>
+                {formatLane(diag.lane1to2)}
+              </span>
+            </div>
+            <div className="diag-cell">
+              <span className="diag-label">Lane 2 → 1</span>
+              <span className="diag-value" data-ok={diag.lane2to1?.state === 'running'}>
+                {formatLane(diag.lane2to1)}
+              </span>
+            </div>
+            <div className="diag-cell">
+              <span className="diag-label">setSinkId()</span>
+              <span className="diag-value" data-ok={sinkSupported}>
+                {sinkSupported ? 'Supported' : 'Unsupported'}
+              </span>
+            </div>
+            <div className="diag-cell">
+              <span className="diag-label">MediaRecorder</span>
+              <span className="diag-value" data-ok={recSupported}>
+                {recSupported ? 'Supported' : 'Unsupported'}
+              </span>
+            </div>
+          </div>
+          <ul className="diag-tips">
+            <li>Verify both earbuds stay connected while both mic meters respond in real time.</li>
+            <li>If Windows/macOS splits an earbud into Stereo and Hands-Free, choose <strong>Hands-Free</strong> if audio drops during mic capture.</li>
+            <li>If lag spikes occur on one built-in Bluetooth radio, add a second USB Bluetooth dongle.</li>
           </ul>
         </div>
       </details>
 
-      <footer className="footer-note">Runs 100% locally in your browser · no backend or database · Bluetooth adds inherent audio latency.</footer>
+      <footer className="console-footer">
+        100% local in-browser Web Audio · Zero backend · Recordings stay on your device
+      </footer>
     </div>
   );
 }
