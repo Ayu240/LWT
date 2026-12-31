@@ -295,6 +295,8 @@ export class AudioEngine {
         outputDeviceId: lane.outputDeviceId,
         state: context.state,
         sampleRate: context.sampleRate,
+        baseLatencyMs: typeof context.baseLatency === "number" ? Math.round(context.baseLatency * 1000) : null,
+        outputLatencyMs: typeof context.outputLatency === "number" ? Math.round(context.outputLatency * 1000) : null,
         sinkId: context.sinkId || lane.outputDeviceId,
         gain: lane.gainNode.gain.value,
         inputLevel: this.getInputLevel(direction),
