@@ -23,84 +23,136 @@ function formatTimeOfDay(date) {
   return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
 }
 
-function UserPanel({ user, selection, setSelection, inputs, outputs, connected, status, talking, receiving, meter, pttRef }) {
+function UserPanel({
+  user,
+  selection,
+  setSelection,
+  inputs,
+  outputs,
+  connected,
+  status,
+  talking,
+  receiving,
+  meter,
+  pttRef,
+}) {
   const isOne = user === 1;
+  const keyLabel = isOne ? 'A' : 'L';
+  const meterPct = Math.round(meter * 100);
+
   return (
-    <section className="user-panel" data-talking={talking} data-receiving={receiving}>
-      <div className="panel-header">
+    <section
+      className={`transceiver-card transceiver-u${user}`}
+      data-talking={talking}
+      data-receiving={receiving}
+    >
+      <div className="transceiver-glow" aria-hidden="true" />
+
+      <header className="transceiver-head">
         <div className="user-identity">
-          <span className={`user-badge user-badge-${user}`}>{user}</span>
+          <div className={`user-avatar user-avatar-${user}`}>
+            <span>U{user}</span>
+          </div>
           <div>
             <h2>User {user}</h2>
-            <span className="user-sub">Sends to User {isOne ? 2 : 1} · Key <kbd>{isOne ? 'A' : 'L'}</kbd></span>
+            <p className="user-route-hint">
+              TX → User {isOne ? 2 : 1} · Key <kbd>{keyLabel}</kbd>
+            </p>
           </div>
         </div>
-        <div className="conn-indicator" data-state={status.state}>
-          <span className="status-dot" aria-hidden="true" />
-          <span>{status.text}</span>
+
+        <div className="state-chip" data-state={talking ? 'talking' : receiving ? 'receiving' : status.state}>
+          <span className="pulse-dot" aria-hidden="true" />
+          <span>{talking ? 'Transmitting' : receiving ? 'Receiving' : status.text}</span>
+        </div>
+      </header>
+
+      <div className="device-stack">
+        <div className="select-field">
+          <label htmlFor={`mic-${user}`}>
+            <span className="field-tag">IN</span> Microphone
+          </label>
+          <select
+            id={`mic-${user}`}
+            disabled={connected}
+            value={isOne ? selection.mic1Id : selection.mic2Id}
+            onChange={(event) =>
+              setSelection((old) =>
+                isOne ? { ...old, mic1Id: event.target.value } : { ...old, mic2Id: event.target.value }
+              )
+            }
+          >
+            {inputs.length === 0 ? (
+              <option value="">Scan devices first…</option>
+            ) : (
+              inputs.map((device) => (
+                <option key={device.deviceId} value={device.deviceId}>
+                  {device.label || `Microphone ${isOne ? 1 : 2}`}
+                </option>
+              ))
+            )}
+          </select>
+        </div>
+
+        <div className="select-field">
+          <label htmlFor={`out-${user}`}>
+            <span className="field-tag">OUT</span> Earbuds Output
+          </label>
+          <select
+            id={`out-${user}`}
+            disabled={connected}
+            value={isOne ? selection.out1Id : selection.out2Id}
+            onChange={(event) =>
+              setSelection((old) =>
+                isOne ? { ...old, out1Id: event.target.value } : { ...old, out2Id: event.target.value }
+              )
+            }
+          >
+            {outputs.length === 0 ? (
+              <option value="">Scan devices first…</option>
+            ) : (
+              outputs.map((device) => (
+                <option key={device.deviceId} value={device.deviceId}>
+                  {device.label || `Output ${isOne ? 1 : 2}`}
+                </option>
+              ))
+            )}
+          </select>
         </div>
       </div>
 
-      <div className="field-group">
-        <label htmlFor={`mic-${user}`}>Mic {user} (User {user} input)</label>
-        <select
-          id={`mic-${user}`}
-          disabled={connected}
-          value={isOne ? selection.mic1Id : selection.mic2Id}
-          onChange={(event) => setSelection((old) => isOne
-            ? { ...old, mic1Id: event.target.value }
-            : { ...old, mic2Id: event.target.value })}
-        >
-          {inputs.length === 0
-            ? <option value="">Scan devices first…</option>
-            : inputs.map((device) => (
-              <option key={device.deviceId} value={device.deviceId}>
-                {device.label || `Microphone ${isOne ? 1 : 2}`}
-              </option>
-            ))}
-        </select>
-      </div>
-
-      <div className="field-group">
-        <label htmlFor={`out-${user}`}>Output {user} (User {user} earbuds)</label>
-        <select
-          id={`out-${user}`}
-          disabled={connected}
-          value={isOne ? selection.out1Id : selection.out2Id}
-          onChange={(event) => setSelection((old) => isOne
-            ? { ...old, out1Id: event.target.value }
-            : { ...old, out2Id: event.target.value })}
-        >
-          {outputs.length === 0
-            ? <option value="">Scan devices first…</option>
-            : outputs.map((device) => (
-              <option key={device.deviceId} value={device.deviceId}>
-                {device.label || `Output ${isOne ? 1 : 2}`}
-              </option>
-            ))}
-        </select>
-      </div>
-
-      <div className="meter-row">
-        <div className="meter-label-row">
-          <span>Mic level</span>
-          <span className="meter-rx">{receiving ? `Receiving from User ${isOne ? 2 : 1}` : 'No incoming audio'}</span>
+      <div className="vu-section">
+        <div className="vu-meta">
+          <span className="vu-label">MIC GAIN</span>
+          <span className="vu-db">{meterPct}%</span>
         </div>
-        <div className="meter-track" aria-hidden="true">
-          <div className="meter-fill" style={{ width: `${Math.round(meter * 100)}%` }} />
+        <div className="vu-track" aria-hidden="true">
+          <div className="vu-fill" style={{ width: `${meterPct}%` }} />
+          <div className="vu-ticks">
+            <span />
+            <span />
+            <span />
+            <span />
+          </div>
         </div>
       </div>
 
       <button
         type="button"
         ref={pttRef}
-        className="ptt-button"
+        className="ptt-pad"
         disabled={!connected}
         aria-pressed={talking}
       >
-        <span className="ptt-icon" aria-hidden="true" />
-        <span className="ptt-title">{talking ? 'Talking…' : 'Hold to Talk'}</span>
-        <span className="ptt-hint">Hold button or press <kbd>{isOne ? 'A' : 'L'}</kbd></span>
+        <span className="ptt-rings" aria-hidden="true">
+          <span className="ptt-core" />
+        </span>
+        <span className="ptt-copy">
+          <span className="ptt-main">{talking ? 'LIVE ON AIR' : 'HOLD TO TALK'}</span>
+          <span className="ptt-sub">
+            Press &amp; hold or use <kbd>{keyLabel}</kbd>
+          </span>
+        </span>
       </button>
     </section>
   );
