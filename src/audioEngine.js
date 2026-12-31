@@ -194,9 +194,12 @@ export class AudioEngine {
       const gainNode = context.createGain();
       gainNode.gain.value = 0;
 
+      const recDest = context.createMediaStreamDestination();
+
       source.connect(analyser);
       analyser.connect(gainNode);
       gainNode.connect(context.destination);
+      gainNode.connect(recDest);
 
       const audioTrack = stream.getAudioTracks()[0] || null;
 
@@ -211,6 +214,7 @@ export class AudioEngine {
         source,
         analyser,
         gainNode,
+        recDest,
         timeData: new Uint8Array(analyser.fftSize),
       };
 
