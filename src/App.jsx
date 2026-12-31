@@ -158,11 +158,15 @@ function UserPanel({
   );
 }
 
-function ClipPlayer({ clip, index, onDelete }) {
+function ClipPlayer({ clip, index, onDelete, onRename }) {
   const audioRef = useRef(null);
   const [playing, setPlaying] = useState(false);
   const [currentSec, setCurrentSec] = useState(0);
   const [durationSec, setDurationSec] = useState(Math.max(0.1, clip.durationMs / 1000));
+  const [editing, setEditing] = useState(false);
+  const [draftTitle, setDraftTitle] = useState(
+    clip.title || `Comms Session · ${formatTimeOfDay(clip.createdAt)}`
+  );
 
   useEffect(() => {
     const audio = audioRef.current;
@@ -220,6 +224,18 @@ function ClipPlayer({ clip, index, onDelete }) {
   const u1Count = clip.segments.filter((s) => s.user === 1).length;
   const u2Count = clip.segments.filter((s) => s.user === 2).length;
 
+  const displayTitle = clip.title || `Comms Session · ${formatTimeOfDay(clip.createdAt)}`;
+
+  const commitRename = () => {
+    const trimmed = draftTitle.trim();
+    if (trimmed) {
+      onRename(clip.id, trimmed);
+    } else {
+      setDraftTitle(displayTitle);
+    }
+    setEditing(false);
+  };
+
   return (
     <article className="clip-card">
       <audio ref={audioRef} src={clip.url} preload="metadata" />
@@ -228,7 +244,36 @@ function ClipPlayer({ clip, index, onDelete }) {
         <div className="clip-title-group">
           <span className="clip-index">#{String(index).padStart(2, '0')}</span>
           <div>
-            <h4 className="clip-title">Comms Session · {formatTimeOfDay(clip.createdAt)}</h4>
+            {editing ? (
+              <input
+                type="text"
+                className="clip-title-input"
+                value={draftTitle}
+                autoFocus
+                maxLength={64}
+                onChange={(e) => setDraftTitle(e.target.value)}
+                onBlur={commitRename}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') commitRename();
+                  if (e.key === 'Escape') {
+                    setDraftTitle(displayTitle);
+                    setEditing(false);
+                  }
+                }}
+              />
+            ) : (
+              <button
+                type="button"
+                className="clip-title-btn"
+                title="Click to rename clip"
+                onClick={() => {
+                  setDraftTitle(displayTitle);
+                  setEditing(true);
+                }}
+              >
+                {displayTitle}
+              </button>
+            )}
             <div className="clip-meta">
               <span>{formatDuration(clip.durationMs)}</span>
               <span>·</span>
@@ -519,6 +564,12 @@ export default function App() {
     if (clip) {
       setRecordings((prev) => [clip, ...prev]);
     }
+  }
+
+  function renameRecording(id, title) {
+    setRecordings((prev) =>
+      prev.map((item) => (item.id === id ? { ...item, title } : item))
+    );
   }
 
   function deleteRecording(id) {
@@ -883,6 +934,7 @@ export default function App() {
                 clip={clip}
                 index={recordings.length - idx}
                 onDelete={deleteRecording}
+                onRename={renameRecording}
               />
             ))
           )}
