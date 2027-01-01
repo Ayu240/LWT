@@ -29,3 +29,20 @@ Build for production:
 ```bash
 npm run build
 ```
+
+## Docker
+
+Build and run the production container:
+
+```bash
+docker build -t dual-link-comms .
+docker run -d -p 8080:80 --name dual-link-comms dual-link-comms
+```
+
+Or use Docker Compose:
+
+```bash
+docker compose up --build -d
+```
+
+Then open `http://localhost:8080` in Google Chrome or Microsoft Edge (`localhost` is treated as a secure context for microphone and `setSinkId()` access).
